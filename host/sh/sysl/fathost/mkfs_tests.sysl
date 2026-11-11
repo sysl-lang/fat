@@ -10,8 +10,8 @@ import sysl.text.Search
 
 private geometry_of(image: string, sector_size: usize = 512) -> Geometry
     var dev = open_image(image, sector_size).unwrap()
-    val scratch: Buf[u8] = buf_filled(sector_size, 0)
-    val g = read_geometry(&dev, scratch.view()).unwrap()
+    var scratch: Buf[u8] = buf_filled(sector_size, 0)
+    val g = read_geometry(&dev, scratch.view_mut()).unwrap()
     dev.store().close().unwrap()
     g
 

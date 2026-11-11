@@ -243,8 +243,8 @@ private holds(v: *Volume[ImageDevice], wants: []const Want) -> string
         var f = v.open(w.path) match
             Ok(f) -> f
             Err(_) -> return w.path
-        val got: Buf[u8] = buf_filled(w.size, 0)
-        v.read(&f, got.view()) match
+        var got: Buf[u8] = buf_filled(w.size, 0)
+        v.read(&f, got.view_mut()) match
             Ok(n) -> if n != w.size then return w.path
             Err(_) -> return w.path
         if !same_data(got.view(), data(w.size, w.seed).view()) then return w.path
@@ -267,12 +267,12 @@ private require_clean(image: string, what: string)
 private cut_run(op: Op, base: string, image: string, left: Option[u32], bulk: bool) -> u32
     copy_file(base, image).unwrap()
     var dev = BulkCutImage(CutImage(open_image(image).unwrap(), 0, left.unwrap_or(0), left.is_some()), 0)
-    val scratch: Buf[u8] = buf_filled(512, 0)
+    var scratch: Buf[u8] = buf_filled(512, 0)
     val done = if bulk
-        var v = mount(&dev, scratch.view()).unwrap()
+        var v = mount(&dev, scratch.view_mut()).unwrap()
         act(op, &v)
     else
-        var v = mount(&dev.cut, scratch.view()).unwrap()
+        var v = mount(&dev.cut, scratch.view_mut()).unwrap()
         act(op, &v)
     if left.is_none()
         done.unwrap()
@@ -288,8 +288,8 @@ private check_op(dir: string, op: Op, bulk: bool)
     format(&dev, Some(if fat32 then FatType.Fat32 else FatType.Fat16)).unwrap()
     dev.store().close().unwrap()
     var setup = CutImage(open_image(base).unwrap(), 0, 0, false)
-    val scratch: Buf[u8] = buf_filled(512, 0)
-    var v = mount(&setup, scratch.view()).unwrap()
+    var scratch: Buf[u8] = buf_filled(512, 0)
+    var v = mount(&setup, scratch.view_mut()).unwrap()
     set_up(op, &v)
     v.flush().unwrap()
     setup.image.store().close().unwrap()
@@ -311,8 +311,8 @@ private check_op(dir: string, op: Op, bulk: bool)
                 repair = repair + tool(FSCK_FAT, ["-a", "-v", image]).1
         require_clean(image, f"$op cut after $n of $total writes, once repaired:\n$repair\n")
         var img = open_image(image).unwrap()
-        val sector: Buf[u8] = buf_filled(512, 0)
-        var back = mount(&img, sector.view()).unwrap()
+        var sector: Buf[u8] = buf_filled(512, 0)
+        var back = mount(&img, sector.view_mut()).unwrap()
         val old_miss = holds(&back, before.view())
         val new_miss = holds(&back, after.view())
         val old = old_miss == ""

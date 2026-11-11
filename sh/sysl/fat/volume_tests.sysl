@@ -17,12 +17,12 @@ private zeros(n: usize) -> Buf[u8]
 // nothing, so a test hands it a `Buf`, which the device's view keeps alive. Every test file of the
 // module makes its devices here.
 ram(sectors: u64, sector_size: usize = 512) -> RamDevice
-    val storage: Buf[u8] = buf_filled(usize(sectors) * sector_size, 0)
-    ram_device(storage.view(), sector_size)
+    var storage: Buf[u8] = buf_filled(usize(sectors) * sector_size, 0)
+    ram_device(storage.into_view(), sector_size)
 
 private sector_copy(dev: *RamDevice, s: u64) -> Buf[u8]
     var out = zeros(dev.sector_size())
-    dev.read(s, out.view()).unwrap()
+    dev.read(s, out.view_mut()).unwrap()
     out
 
 // Where entry `i` of a directory laid out contiguously from sector `base` is: its sector and offset.
@@ -34,7 +34,7 @@ private put_short(dev: *RamDevice, base: u32, i: u32, name: string, attributes: 
                   case_bits: u8 = 0)
     val (s, off) = slot(dev, base, i)
     var b = sector_copy(dev, s)
-    val e: *DirEntry = at(b.view(), off)
+    val e: *DirEntry = at(b.view_mut(), off)
     var n: [11]u8 = [0; 11]
     for k in 0usize..<11
         n[k] = name[k]
@@ -52,7 +52,7 @@ private put_free(dev: *RamDevice, base: u32, i: u32)
     put_short(dev, base, i, "?GONE   TXT", ATTR_ARCHIVE, 0, 0)
     val (s, off) = slot(dev, base, i)
     var b = sector_copy(dev, s)
-    b.view()[off] = ENTRY_FREE
+    b.view_mut()[off] = ENTRY_FREE
     dev.write(s, b.view()).unwrap()
 
 // Piece `order` of the long name `units`, at entry `i`: thirteen units, the name's NUL after its last
@@ -60,7 +60,7 @@ private put_free(dev: *RamDevice, base: u32, i: u32)
 private put_piece(dev: *RamDevice, base: u32, i: u32, units: []const u16, order: usize, last: bool, checksum: u8)
     val (s, off) = slot(dev, base, i)
     var b = sector_copy(dev, s)
-    val l: *LongNameEntry = at(b.view(), off)
+    val l: *LongNameEntry = at(b.view_mut(), off)
     var piece: [13]u16 = [0xFFFF; 13]
     for k in 0usize..<13
         val at_unit = (order - 1) * 13 + k
@@ -108,7 +108,7 @@ private set_fat(dev: *RamDevice, g: Geometry, c: u32, value: u32)
         var b = sector_copy(dev, s)
         val at_byte = usize(offset % g.bytes_per_sector)
         for k in 0..<usize(width)
-            b.view()[at_byte + k] = u8((value >> u32(8 * k)) & 0xFF)
+            b.view_mut()[at_byte + k] =u8((value >> u32(8 * k)) & 0xFF)
         dev.write(s, b.view()).unwrap()
 
 private end_of_chain(g: Geometry) -> u32 = if g.fat_type == FatType.Fat32 then 0x0FFF_FFFF else 0xFFFF
@@ -124,7 +124,7 @@ private put_chain(dev: *RamDevice, g: Geometry, chain: []const u32, data: []cons
             var b = zeros(bps)
             for k in 0..<bps
                 if at_byte < data.len
-                    b.view()[k] = data[at_byte]
+                    b.view_mut()[k] = data[at_byte]
                     at_byte += 1
             dev.write(u64(g.cluster_start(c) + s), b.view()).unwrap()
 
@@ -139,7 +139,7 @@ private read_all(v: *Volume[RamDevice], f: *File, chunk: usize) -> Buf[u8]
     var out: Buf[u8] = buf()
     var piece = zeros(chunk)
     loop
-        val n = v.read(f, piece.view()).unwrap()
+        val n = v.read(f, piece.view_mut()).unwrap()
         if n == 0 then break
         out.extend(piece.view()[0..<n])
     out
@@ -245,7 +245,7 @@ private fat16_tree(dev: *RamDevice) -> Geometry
     put_chain(dev, g, [5], pattern(600, seed = 11).view())
     g
 
-private mounted(dev: *RamDevice, scratch: *Buf[u8]) -> Volume[RamDevice] = mount(dev, scratch.view()).unwrap()
+private mounted(dev: *RamDevice, scratch: *Buf[u8]) -> Volume[RamDevice] = mount(dev, scratch.into_view()).unwrap()
 
 @test("a FAT16 root lists its entries in order with their long names, passing over the label and free entries")
 fat16_listing()
@@ -345,13 +345,13 @@ seeking()
     var out = zeros(10)
     for at in [1400u32, 3, 1023, 1024, 600, 1490]
         f.seek(at)
-        assert_eq(v.read(&f, out.view()).unwrap(), 10)
+        assert_eq(v.read(&f, out.view_mut()).unwrap(), 10)
         assert(same_bytes(out.view(), want.view()[usize(at)..<usize(at) + 10]))
     f.seek(1495)
-    assert_eq(v.read(&f, out.view()).unwrap(), 5)
+    assert_eq(v.read(&f, out.view_mut()).unwrap(), 5)
     f.seek(99999)
     assert_eq(f.position(), 1500)
-    assert_eq(v.read(&f, out.view()).unwrap(), 0)
+    assert_eq(v.read(&f, out.view_mut()).unwrap(), 0)
 
 @test("a chain shorter than its file, a free or bad cluster in it, or one past the volume is an error")
 broken_chains()
@@ -362,12 +362,12 @@ broken_chains()
     set_fat(&dev, g, 2, 0xFFFF)
     var v = mounted(&dev, &scratch)
     var f = v.open("Hello World.txt").unwrap()
-    assert_eq(v.read(&f, out.view()), Err(VolumeError.ChainTooShort))
+    assert_eq(v.read(&f, out.view_mut()), Err(VolumeError.ChainTooShort))
     for bad in [0u32, 1, 0xFFF7, g.last_cluster() + 1]
         set_fat(&dev, g, 2, bad)
         var w = mounted(&dev, &scratch)
         var h = w.open("Hello World.txt").unwrap()
-        assert_eq(w.read(&h, out.view()), Err(VolumeError.BadCluster))
+        assert_eq(w.read(&h, out.view_mut()), Err(VolumeError.BadCluster))
     // The first cluster an entry names is checked too.
     put_short(&dev, g.root_dir_start(), 3, "HELLOW~1TXT", ATTR_ARCHIVE, g.last_cluster() + 1, 1500)
     var u = mounted(&dev, &scratch)
@@ -488,7 +488,7 @@ active_fat()
     var dev = ram(70000)
     val g = fat32_tree(&dev)
     var boot = sector_copy(&dev, 0)
-    val t: *Fat32Tail = at(boot.view(), TAIL_OFFSET)
+    val t: *Fat32Tail = at(boot.view_mut(), TAIL_OFFSET)
     t.ext_flags = 0x81
     dev.write(0, boot.view()).unwrap()
     // FAT 0 now says the file ends after its first cluster; FAT 1 is the one in use and is whole.
@@ -496,7 +496,7 @@ active_fat()
     val s = u64(g.fat_start(0) + offset / 512)
     var b = sector_copy(&dev, s)
     for k in 0usize..<4
-        b.view()[usize(offset % 512) + k] = 0xFF
+        b.view_mut()[usize(offset % 512) + k] = 0xFF
     dev.write(s, b.view()).unwrap()
     var scratch = zeros(512)
     var v = mounted(&dev, &scratch)
@@ -509,19 +509,19 @@ active_fat()
     var w = mounted(&dev, &scratch)
     var h = w.open("naïve file 😀.tx").unwrap()
     var out = zeros(1024)
-    assert_eq(w.read(&h, out.view()), Err(VolumeError.ChainTooShort))
+    assert_eq(w.read(&h, out.view_mut()), Err(VolumeError.ChainTooShort))
     t.ext_flags = 0x82
     dev.write(0, boot.view()).unwrap()
-    assert_eq(mount(&dev, scratch.view()).err(), Some(VolumeError.Boot(BootError.BadActiveFat)))
-    assert_eq(read_geometry(&dev, scratch.view()), Err(BootError.BadActiveFat))
+    assert_eq(mount(&dev, scratch.view_mut()).err(), Some(VolumeError.Boot(BootError.BadActiveFat)))
+    assert_eq(read_geometry(&dev, scratch.view_mut()), Err(BootError.BadActiveFat))
 
 @test("mount wants one sector of the device's size, and passes on a boot sector it cannot use")
 mounting()
     var dev = ram(20000)
     var short = zeros(256)
     var scratch = zeros(512)
-    assert_eq(mount(&dev, scratch.view()).err(), Some(VolumeError.Boot(BootError.NoSignature)))
-    assert_eq(mount(&dev, short.view()).err(), Some(VolumeError.BadLength))
+    assert_eq(mount(&dev, scratch.view_mut()).err(), Some(VolumeError.Boot(BootError.NoSignature)))
+    assert_eq(mount(&dev, short.view_mut()).err(), Some(VolumeError.BadLength))
 
 @test("4096-byte sectors: a directory and a file read the same way")
 big_sectors()
