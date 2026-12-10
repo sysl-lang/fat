@@ -10,7 +10,7 @@ import sysl.time
 
 main(args: []string)
     run_mkfs(args[1..], u32(time.now().us & 0xFFFF_FFFF)) match
-        Ok(text) -> print(text)
+        Ok(text) -> println(text)
         Err(why) ->
-            print(why)
+            println(why)
             exit(1)

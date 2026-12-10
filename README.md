@@ -10,7 +10,7 @@ authors or trademark holders.*
 
 ```hocon
 dependencies {
-  fat { git = "github.com/sysl-lang/fat", version = "0.5.1" }
+  fat { git = "github.com/sysl-lang/fat", version = "0.5.2" }
 }
 ```
 
@@ -39,7 +39,7 @@ var v = mount(&card, sector[..])?
 var d = v.open_dir("/photos")?
 var e = empty_entry()
 while v.read_dir(&d, &e)?
-    print(e.name(), e.size)               // long names, as UTF-8; size, first_cluster, attributes read-only
+    println(e.name(), e.size)               // long names, as UTF-8; size, first_cluster, attributes read-only
 
 var f = v.open("/photos/Summer holiday.jpg")?
 val n = v.read(&f, out)?
